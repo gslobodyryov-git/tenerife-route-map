@@ -1,0 +1,2106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Тенерифе: 5-дневный автомаршрут из Пуэрто-де-ла-Крус</title>
+  <meta name="description" content="Интерактивная карта 5-дневного автомобильного маршрута по Тенерифе с базой в Пуэрто-де-ла-Крус, фильтрацией по дням и экспортом в KML и GPX." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231e293b'/%3E%3Cpath d='M16 7a6 6 0 0 0-6 6c0 4.5 6 12 6 12s6-7.5 6-12a6 6 0 0 0-6-6zm0 8.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z' fill='%23ffffff'/%3E%3C/svg%3E" />
+
+  <!-- Leaflet CSS (with jsDelivr fallback) -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';"
+  />
+
+  <style>
+    :root {
+      --bg-app: #f8fafc;
+      --bg-sidebar: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --bg-hover: #f8fafc;
+      --border-color: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.1);
+      --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --sidebar-width: 390px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background: var(--bg-app);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* App Layout */
+    .app-shell {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: var(--sidebar-width);
+      flex-shrink: 0;
+      height: 100%;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      z-index: 1300;
+      box-shadow: 2px 0 16px rgba(15, 23, 42, 0.04);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .sidebar-header {
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      flex-shrink: 0;
+    }
+
+    .header-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .app-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.25;
+    }
+
+    .app-subtitle {
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    .mobile-close-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      color: var(--text-secondary);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .mobile-close-btn:hover {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    /* Controls (Filters + Labels toggle) */
+    .sidebar-controls {
+      padding: 12px 20px 14px;
+      border-bottom: 1px solid var(--border-color);
+      background: #fcfdff;
+      flex-shrink: 0;
+    }
+
+    .filter-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .filter-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .filter-btn.active {
+      background: var(--btn-color, #1e293b);
+      border-color: var(--btn-color, #1e293b);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+    }
+
+    .filter-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--btn-color, #1e293b);
+      flex-shrink: 0;
+    }
+
+    .filter-btn.active .filter-dot {
+      background: #ffffff;
+    }
+
+    .toggle-row {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .toggle-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .toggle-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      background-color: #cbd5e1;
+      border-radius: 999px;
+      transition: background-color 0.2s ease;
+    }
+
+    .toggle-slider::before {
+      content: "";
+      position: absolute;
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      top: 3px;
+      background-color: #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+      transition: transform 0.2s ease;
+    }
+
+    .toggle-switch input:checked + .toggle-slider {
+      background-color: #1e293b;
+    }
+
+    .toggle-switch input:checked + .toggle-slider::before {
+      transform: translateX(18px);
+    }
+
+    .toggle-switch input:focus-visible + .toggle-slider {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+
+    /* Day Summary Banner */
+    .day-banner {
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border-color);
+      background: var(--bg-subtle);
+      font-size: 0.82rem;
+      line-height: 1.4;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .day-banner[hidden] {
+      display: none;
+    }
+
+    .day-banner-accent {
+      width: 4px;
+      align-self: stretch;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .day-banner-title {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .day-banner-meta {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* Points List */
+    .points-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      scroll-behavior: smooth;
+    }
+
+    .points-list::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .points-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .points-list::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 999px;
+    }
+
+    .day-group-heading {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 6px 4px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .day-group-heading:first-child {
+      padding-top: 2px;
+    }
+
+    .day-group-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .point-card {
+      width: 100%;
+      text-align: left;
+      appearance: none;
+      background: var(--bg-sidebar);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+      font-family: inherit;
+    }
+
+    .point-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .point-card.active {
+      border-color: var(--point-color, #1e293b);
+      background: #f8fafc;
+      box-shadow: 0 0 0 1px var(--point-color, #1e293b), var(--shadow-sm);
+    }
+
+    .point-badge {
+      min-width: 38px;
+      height: 26px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--point-color, #1e293b);
+      color: #ffffff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+    }
+
+    .point-body {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .point-name {
+      font-size: 0.89rem;
+      font-weight: 650;
+      color: var(--text-primary);
+      line-height: 1.3;
+    }
+
+    .point-desc {
+      font-size: 0.79rem;
+      color: var(--text-secondary);
+      line-height: 1.42;
+      margin-top: 4px;
+    }
+
+    .point-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    .point-warning-pill,
+    .reg-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.71rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .point-warning-pill {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .reg-pill.free {
+      background: #ecfdf5;
+      color: #065f46;
+    }
+
+    .reg-pill.permit {
+      background: #eff6ff;
+      color: #1d4ed8;
+    }
+
+    .reg-pill.booking {
+      background: #fff7ed;
+      color: #c2410c;
+    }
+
+    .reg-pill.restricted {
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+
+    .popup-reg-box {
+      font-size: 0.78rem;
+      line-height: 1.44;
+      padding: 8px 10px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      color: #334155;
+    }
+
+    .popup-reg-box.permit {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      color: #1e3a8a;
+    }
+
+    .popup-reg-box.booking {
+      background: #fff7ed;
+      border-color: #fed7aa;
+      color: #9a3412;
+    }
+
+    .popup-reg-box.restricted {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #991b1b;
+    }
+
+    .popup-reg-box strong {
+      display: block;
+      margin-bottom: 2px;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+
+    /* Export Footer */
+    .sidebar-footer {
+      padding: 12px 16px 14px;
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .export-btn {
+      appearance: none;
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-sidebar);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+    }
+
+    .export-btn:hover {
+      background: var(--bg-subtle);
+      border-color: #94a3b8;
+    }
+
+    .export-btn.primary {
+      background: #1e293b;
+      border-color: #1e293b;
+      color: #ffffff;
+    }
+
+    .export-btn.primary:hover {
+      background: #0f172a;
+      border-color: #0f172a;
+    }
+
+    /* Map Area */
+    .map-container {
+      flex: 1;
+      height: 100vh;
+      height: 100dvh;
+      position: relative;
+      min-width: 0;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #e5eef5;
+    }
+
+    /* Mobile Floating Toggle Button */
+    .mobile-menu-btn {
+      display: none;
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 1100;
+      appearance: none;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 999px;
+      box-shadow: var(--shadow-md);
+      cursor: pointer;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      z-index: 1200;
+      opacity: 0;
+      transition: opacity 0.24s ease;
+    }
+
+    .sidebar-backdrop.visible {
+      display: block;
+      opacity: 1;
+    }
+
+    /* Custom Leaflet Pin Markers */
+    .custom-pin-wrapper {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    .pin-marker {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 7px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      background: var(--pin-color, #1e293b);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.32);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .pin-marker:hover {
+      transform: rotate(-45deg) scale(1.1);
+      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.4);
+    }
+
+    .pin-marker-label {
+      transform: rotate(45deg);
+      color: #ffffff;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .pin-marker.pin-base {
+      min-width: 48px;
+      height: 30px;
+      border-radius: 999px;
+      transform: none;
+      padding: 0 10px;
+    }
+
+    .pin-marker.pin-base::after {
+      content: "";
+      position: absolute;
+      bottom: -6px;
+      left: 50%;
+      transform: translateX(-50%) rotate(45deg);
+      width: 10px;
+      height: 10px;
+      background: var(--pin-color, #1e293b);
+      border-right: 2.5px solid #ffffff;
+      border-bottom: 2.5px solid #ffffff;
+      z-index: -1;
+    }
+
+    .pin-marker.pin-base:hover {
+      transform: scale(1.08);
+    }
+
+    .pin-marker.pin-base .pin-marker-label {
+      transform: none;
+      font-size: 11px;
+    }
+
+    /* Permanent Map Labels (Tooltips) */
+    .leaflet-tooltip.map-label-tooltip {
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      border-radius: 7px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 8px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .leaflet-tooltip.map-label-tooltip::before {
+      border-right-color: rgba(255, 255, 255, 0.94);
+    }
+
+    .labels-hidden .leaflet-tooltip.map-label-tooltip {
+      display: none !important;
+    }
+
+    /* Custom Leaflet Popup */
+    .leaflet-popup-content-wrapper {
+      border-radius: 14px;
+      box-shadow: var(--shadow-lg);
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .leaflet-popup-content {
+      margin: 0;
+      width: 280px !important;
+      font-family: var(--font-sans);
+    }
+
+    .leaflet-container a.leaflet-popup-close-button {
+      top: 10px;
+      right: 10px;
+      width: 26px;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: var(--text-muted);
+      font-size: 18px;
+      background: rgba(255, 255, 255, 0.85);
+    }
+
+    .leaflet-container a.leaflet-popup-close-button:hover {
+      color: var(--text-primary);
+      background: var(--bg-subtle);
+    }
+
+    .popup-card {
+      padding: 15px 16px 14px;
+    }
+
+    .popup-badge-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 8px;
+      padding-right: 22px;
+    }
+
+    .popup-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .popup-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.32;
+      margin-bottom: 8px;
+    }
+
+    .popup-desc {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      line-height: 1.48;
+      margin-bottom: 10px;
+    }
+
+    .popup-desc.is-warning {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+
+    .popup-coords {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .popup-gmaps-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: #1e293b;
+      color: #ffffff !important;
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 600;
+      transition: background 0.15s ease;
+    }
+
+    .popup-gmaps-btn:hover {
+      background: #0f172a;
+    }
+
+    /* Export Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 2000;
+    }
+
+    .modal-overlay.open {
+      display: flex;
+    }
+
+    .modal-dialog {
+      width: 100%;
+      max-width: 680px;
+      max-height: 88vh;
+      background: #ffffff;
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid var(--border-color);
+    }
+
+    .modal-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .modal-subtitle {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .modal-close-btn {
+      appearance: none;
+      border: 1px solid var(--border-color);
+      background: #ffffff;
+      color: var(--text-secondary);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .modal-close-btn:hover {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .modal-body {
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+      flex: 1;
+    }
+
+    .modal-hint {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      background: var(--bg-subtle);
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      line-height: 1.45;
+    }
+
+    .export-textarea {
+      width: 100%;
+      min-height: 280px;
+      flex: 1;
+      resize: vertical;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.48;
+      color: var(--text-primary);
+      background: #f8fafc;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      outline: none;
+    }
+
+    .export-textarea:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .modal-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .modal-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: #ffffff;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.15s ease;
+    }
+
+    .modal-btn:hover {
+      background: var(--bg-subtle);
+    }
+
+    .modal-btn.primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+
+    .modal-btn.primary:hover {
+      background: #1d4ed8;
+      border-color: #1d4ed8;
+    }
+
+    .modal-btn.copied {
+      background: #16a34a;
+      border-color: #16a34a;
+      color: #ffffff;
+    }
+
+    /* Responsive Mobile Drawer */
+    @media (max-width: 768px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: min(88vw, 370px);
+        transform: translateX(-100%);
+        box-shadow: var(--shadow-lg);
+      }
+
+      .sidebar.open {
+        transform: translateX(0);
+      }
+
+      .mobile-menu-btn {
+        display: inline-flex;
+      }
+
+      .mobile-close-btn {
+        display: inline-flex;
+      }
+
+      .leaflet-top.leaflet-left {
+        top: 58px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Панель маршрута">
+      <header class="sidebar-header">
+        <div class="header-top">
+          <div>
+            <h1 class="app-title">Tenerife · 5 дней на авто</h1>
+            <p class="app-subtitle">База: Puerto de la Cruz · 13 точек маршрута</p>
+          </div>
+          <button
+            id="mobile-close-btn"
+            class="mobile-close-btn"
+            type="button"
+            aria-label="Свернуть панель"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="sidebar-controls" aria-label="Фильтры и настройки карты">
+        <div id="day-filters" class="filter-grid" role="group" aria-label="Фильтр по дням"></div>
+
+        <div class="toggle-row">
+          <label class="toggle-label" for="toggle-labels">
+            <span>Подписи на карте</span>
+            <span class="toggle-switch">
+              <input type="checkbox" id="toggle-labels" checked />
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <div id="day-banner" class="day-banner" hidden>
+        <div id="day-banner-accent" class="day-banner-accent"></div>
+        <div>
+          <div id="day-banner-title" class="day-banner-title"></div>
+          <div id="day-banner-meta" class="day-banner-meta"></div>
+        </div>
+      </div>
+
+      <nav id="points-list" class="points-list" aria-label="Список точек маршрута"></nav>
+
+      <footer class="sidebar-footer">
+        <button id="btn-export-kml" class="export-btn primary" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Экспорт KML (Google My Maps)</span>
+        </button>
+        <button id="btn-export-gpx" class="export-btn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Экспорт GPX (OsmAnd / навигатор)</span>
+        </button>
+      </footer>
+    </aside>
+
+    <!-- Map Container -->
+    <main class="map-container">
+      <button
+        id="mobile-menu-btn"
+        class="mobile-menu-btn"
+        type="button"
+        aria-label="Открыть список маршрута"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+        <span id="mobile-menu-label">Маршрут · Все дни</span>
+      </button>
+
+      <div id="map" role="region" aria-label="Интерактивная карта маршрута по Тенерифе"></div>
+    </main>
+  </div>
+
+  <!-- Export Fallback Modal -->
+  <div id="export-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="export-modal-title" class="modal-title">Экспорт маршрута</h2>
+          <p id="export-modal-subtitle" class="modal-subtitle"></p>
+        </div>
+        <button id="modal-close-btn" class="modal-close-btn" type="button" aria-label="Закрыть окно">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="export-modal-hint" class="modal-hint"></div>
+        <textarea
+          id="export-textarea"
+          class="export-textarea"
+          readonly
+          spellcheck="false"
+          aria-label="Сгенерированный XML-код маршрута"
+        ></textarea>
+      </div>
+      <div class="modal-footer">
+        <button id="modal-download-again-btn" class="modal-btn" type="button">Скачать файл ещё раз</button>
+        <button id="modal-copy-btn" class="modal-btn primary" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>Скопировать весь код</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS (with automatic jsDelivr fallback in app script) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // Route Data (Base + 5 Days = 13 Points)
+      // ============================================================
+      const DAYS = {
+        base: {
+          id: 'base',
+          shortLabel: 'База',
+          title: 'База — Puerto de la Cruz',
+          color: '#1e293b'
+        },
+        1: {
+          id: 1,
+          shortLabel: 'День 1',
+          title: 'День 1 — Северо-запад (хайк, бассейны, маяк)',
+          color: '#2563eb'
+        },
+        2: {
+          id: 2,
+          shortLabel: 'День 2',
+          title: 'День 2 — Вулкан, колониальный город и гуачинче',
+          color: '#ea580c'
+        },
+        3: {
+          id: 3,
+          shortLabel: 'День 3',
+          title: 'День 3 — Горы Anaga и дикое побережье (планировать на Ср–Вс)',
+          color: '#16a34a'
+        },
+        4: {
+          id: 4,
+          shortLabel: 'День 4',
+          title: 'День 4 — Пляж и историческая столица',
+          color: '#9333ea'
+        },
+        5: {
+          id: 5,
+          shortLabel: 'День 5',
+          title: 'День 5 — Юг острова',
+          color: '#e11d48'
+        }
+      };
+
+      const POINTS = [
+        {
+          id: 'base',
+          code: 'База',
+          day: 'base',
+          name: 'Puerto de la Cruz',
+          lat: 28.4167,
+          lng: -16.5444,
+          description: 'Точка старта и возвращения каждый день.',
+          regStatus: 'free',
+          regLabel: 'Без регистрации',
+          regNote: 'Регистрация не требуется.'
+        },
+        // День 1
+        {
+          id: '1.1',
+          code: '1.1',
+          day: 1,
+          name: 'Playa de Castro & Elevador de Agua de Gordejuela',
+          lat: 28.3958,
+          lng: -16.5975,
+          description: '~10 мин от базы. Живописный прибрежный хайк. Внутрь руин вход закрыт, виды отличные с тропы.',
+          regStatus: 'free',
+          regLabel: 'Без регистрации',
+          regNote: 'Тропа бесплатная, разрешение не нужно. Приходите пораньше — маленькая парковка у Mirador de San Pedro быстро заполняется.'
+        },
+        {
+          id: '1.2',
+          code: '1.2',
+          day: 1,
+          name: 'Garachico & Piscinas Naturales El Caletón',
+          lat: 28.3746,
+          lng: -16.7652,
+          description: '~30 мин. Прогулка по городку и купание в лавовых бассейнах (при спокойном океане).',
+          regStatus: 'free',
+          regLabel: 'Без регистрации',
+          regNote: 'Вход в El Caletón свободный и бесплатный (может закрываться флагом при сильных волнах). Соседний бассейн La Consolación / El Guincho закрыт — ориентируйтесь на El Caletón.'
+        },
+        {
+          id: '1.3',
+          code: '1.3',
+          day: 1,
+          name: 'Faro de Punta de Teno',
+          lat: 28.3422,
+          lng: -16.9228,
+          description: 'Важно: проезд на авто по TF-445 закрыт ежедневно. Оставить машину в Buenavista del Norte и ехать на автобусе TITSA № 369 (~1 €, 20 мин).',
+          warning: true,
+          regStatus: 'restricted',
+          regLabel: 'Только автобус 369 · проверить дорогу',
+          regNote: 'Предварительная регистрация не нужна, билет на автобус № 369 покупается на месте. Но дорогу TF-445 периодически закрывают из-за камнепадов (тогда автобус не ходит) — проверьте статус перед выездом (900 210 131).'
+        },
+        // День 2
+        {
+          id: '2.1',
+          code: '2.1',
+          day: 2,
+          name: 'Parque Nacional del Teide',
+          lat: 28.2723,
+          lng: -16.6425,
+          description: '~1 час наверх. Выезжать пораньше, брать тёплые вещи.',
+          regStatus: 'permit',
+          regLabel: 'На вершину / тропы — пермит Tenerife ON',
+          regNote: 'Въезд в парк и смотровые — без регистрации. Для подъёма к кратеру (PNT 10 Telesforo Bravo) и троп PNT 07/09/23/28 нужен пермит через tenerifeon.es (с 2026 г. на PNT 10 и PNT 07 действует эко-сбор 15 €, бронь до 56 дней вперёд, с паспортом). Канатную дорогу (Teleférico) лучше бронировать заранее на volcanoteide.com.'
+        },
+        {
+          id: '2.2',
+          code: '2.2',
+          day: 2,
+          name: 'La Orotava',
+          lat: 28.3892,
+          lng: -16.5236,
+          description: '~45–50 мин спуска. Исторический центр, резные балконы и сады (Jardines del Marquesado de la Quinta Roja).',
+          regStatus: 'free',
+          regLabel: 'Без регистрации',
+          regNote: 'Прогулка по центру и садам бесплатная, регистрация не нужна. В музей Casa de los Balcones билет можно купить на месте.'
+        },
+        {
+          id: '2.3',
+          code: '2.3',
+          day: 2,
+          name: 'Guachinche Los Gómez / Guachinche La Casona',
+          lat: 28.3835,
+          lng: -16.5160,
+          description: 'Ужин: канарская кухня, мясо на гриле и домашнее вино. Los Gómez (12:30–00:00), La Casona (13:00–23:30).',
+          regStatus: 'booking',
+          regLabel: 'Рекомендуется бронь столика',
+          regNote: 'Оба гуачинче принимают бронирование. На ужин (особенно в Пт–Вс) лучше позвонить и забронировать стол заранее, иначе можно прождать очередь 30–60 мин.'
+        },
+        // День 3
+        {
+          id: '3.1',
+          code: '3.1',
+          day: 3,
+          name: 'Parque Rural de Anaga',
+          lat: 28.5305,
+          lng: -16.2804,
+          description: '~45–50 мин. Горные серпантины, лавровые леса и смотровые площадки (Cruz del Carmen и др.).',
+          regStatus: 'permit',
+          regLabel: 'На тропу El Pijaral — пермит Tenerife ON',
+          regNote: 'Дороги, смотровые и Cruz del Carmen — без регистрации. Но для тропы «Зачарованный лес» (El Pijaral / La Ensillada) и Monte Aguirre нужно бесплатное разрешение на tenerifeon.es (открывается за 14 дней, квоту разбирают очень быстро).'
+        },
+        {
+          id: '3.2',
+          code: '3.2',
+          day: 3,
+          name: 'Casa Santiago',
+          lat: 28.5540,
+          lng: -16.1972,
+          description: 'Обед в аутентичном гуачинче на TF-12 (papas arrugadas, potas). Режим работы: Ср–Вс, 11:00–18:00 (Пн–Вт выходной).',
+          regStatus: 'booking',
+          regLabel: 'Лучше звонить / к открытию',
+          regNote: 'Очень популярное место на обед. Рекомендуется приехать до 13:30 или уточнить наличие столика по телефону +34 922 69 66 25.'
+        },
+        {
+          id: '3.3',
+          code: '3.3',
+          day: 3,
+          name: 'Playa de Benijo',
+          lat: 28.5736,
+          lng: -16.1859,
+          description: 'Важно: сам пляж и лестница к воде официально закрыты с 2024 г. из-за камнепадов (патрулирование и штрафы). Любоваться со смотровых сверху.',
+          warning: true,
+          regStatus: 'restricted',
+          regLabel: 'Спуск к пляжу закрыт (штрафы)',
+          regNote: 'Регистрация не нужна — смотровые сверху открыты. Если хочется спуститься к дикому океану, рядом открыты Playa de Almáciga и Playa de Roque de las Bodegas (осторожно, без спасателей).'
+        },
+        // День 4
+        {
+          id: '4.1',
+          code: '4.1',
+          day: 4,
+          name: 'Playa de Las Teresitas',
+          lat: 28.5085,
+          lng: -16.1856,
+          description: '~50 мин. Светлый песок, волнорезы, спокойная вода.',
+          regStatus: 'free',
+          regLabel: 'Без регистрации',
+          regNote: 'Свободный вход и большая бесплатная парковка вдоль пляжа. В выходные лучше приезжать до 10:30.'
+        },
+        {
+          id: '4.2',
+          code: '4.2',
+          day: 4,
+          name: 'San Cristóbal de La Laguna',
+          lat: 28.4874,
+          lng: -16.3159,
+          description: '~25 мин от пляжа. Центр ЮНЕСКО, пешеходные улочки, вечерняя подсветка.',
+          regStatus: 'free',
+          regLabel: 'Без регистрации',
+          regNote: 'Свободная прогулка. Рекомендуется оставлять машину на подземных парковках вокруг пешеходного центра.'
+        },
+        // День 5
+        {
+          id: '5.1',
+          code: '5.1',
+          day: 5,
+          name: 'Siam Park',
+          lat: 28.0719,
+          lng: -16.7262,
+          description: '~1 ч 15 мин по трассе. Открыт 10:00–17:00, вода с подогревом. Приезжать к 9:30–9:45.',
+          regStatus: 'booking',
+          regLabel: 'Билеты лучше купить онлайн заранее',
+          regNote: 'Жёсткой регистрации слота нет, но онлайн-билет на siampark.net экономит 30–60 минут в утренней очереди на кассу. В высокий сезон стоит рассмотреть Fast Pass.'
+        }
+      ];
+
+      const DAY_NUMBERS = [1, 2, 3, 4, 5];
+      const BASE_POINT = POINTS.find((p) => p.day === 'base');
+
+      // ============================================================
+      // Application State
+      // ============================================================
+      let activeDay = 'all'; // 'all' | 1 | 2 | 3 | 4 | 5
+      let activePointId = null;
+      let showLabels = true;
+      let lastExportPayload = null;
+
+      // ============================================================
+      // DOM Elements
+      // ============================================================
+      const sidebarEl = document.getElementById('sidebar');
+      const backdropEl = document.getElementById('sidebar-backdrop');
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileMenuLabel = document.getElementById('mobile-menu-label');
+      const mobileCloseBtn = document.getElementById('mobile-close-btn');
+      const dayFiltersEl = document.getElementById('day-filters');
+      const toggleLabelsEl = document.getElementById('toggle-labels');
+      const dayBannerEl = document.getElementById('day-banner');
+      const dayBannerAccentEl = document.getElementById('day-banner-accent');
+      const dayBannerTitleEl = document.getElementById('day-banner-title');
+      const dayBannerMetaEl = document.getElementById('day-banner-meta');
+      const pointsListEl = document.getElementById('points-list');
+      const mapEl = document.getElementById('map');
+
+      const btnExportKml = document.getElementById('btn-export-kml');
+      const btnExportGpx = document.getElementById('btn-export-gpx');
+
+      const exportModalEl = document.getElementById('export-modal');
+      const exportModalTitleEl = document.getElementById('export-modal-title');
+      const exportModalSubtitleEl = document.getElementById('export-modal-subtitle');
+      const exportModalHintEl = document.getElementById('export-modal-hint');
+      const exportTextareaEl = document.getElementById('export-textarea');
+      const modalCloseBtn = document.getElementById('modal-close-btn');
+      const modalCopyBtn = document.getElementById('modal-copy-btn');
+      const modalDownloadAgainBtn = document.getElementById('modal-download-again-btn');
+
+      // ============================================================
+      // Helpers
+      // ============================================================
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function escapeXml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&apos;');
+      }
+
+      function hexToKmlColor(hex, alphaHex = 'ff') {
+        const clean = hex.replace('#', '');
+        const r = clean.slice(0, 2);
+        const g = clean.slice(2, 4);
+        const b = clean.slice(4, 6);
+        return `${alphaHex}${b}${g}${r}`;
+      }
+
+      function getPointsForDay(dayFilter) {
+        if (dayFilter === 'all') {
+          return POINTS;
+        }
+        return POINTS.filter((p) => p.day === 'base' || p.day === dayFilter);
+      }
+
+      function isMobileViewport() {
+        return window.innerWidth <= 768;
+      }
+
+      function openMobileSidebar() {
+        sidebarEl.classList.add('open');
+        backdropEl.classList.add('visible');
+        backdropEl.setAttribute('aria-hidden', 'false');
+      }
+
+      function closeMobileSidebar() {
+        sidebarEl.classList.remove('open');
+        backdropEl.classList.remove('visible');
+        backdropEl.setAttribute('aria-hidden', 'true');
+      }
+
+      // ============================================================
+      // Map Initialization (Leaflet + OSM / CartoDB Voyager / OpenTopoMap)
+      // ============================================================
+      let map = null;
+      let markersLayer = null;
+      let routesLayer = null;
+      const markerMap = new Map();
+
+      function showMapFallbackNotice() {
+        mapEl.innerHTML = `
+          <div style="height:100%;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#334155;">
+            <div style="max-width:420px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:20px 22px;box-shadow:0 4px 14px rgba(15,23,42,0.08);">
+              <div style="font-weight:700;font-size:1rem;color:#0f172a;margin-bottom:8px;">Не удалось загрузить библиотеку карты Leaflet</div>
+              <div style="font-size:0.84rem;line-height:1.5;color:#475569;">
+                Проверьте подключение к интернету или откройте файл <code>index.html</code> в обычном браузере (Chrome, Safari, Firefox). Список маршрута и экспорт KML / GPX в боковой панели продолжают работать.
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function initMap() {
+        if (map || typeof window.L === 'undefined') return Boolean(map);
+
+        map = L.map('map', {
+          center: [28.34, -16.55],
+          zoom: 10,
+          zoomControl: true
+        });
+
+        const osmStandardLayer = L.tileLayer(
+          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+            maxZoom: 19
+          }
+        ).addTo(map);
+
+        const cartoVoyagerLayer = L.tileLayer(
+          'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+          {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 19
+          }
+        );
+
+        const openTopoLayer = L.tileLayer(
+          'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+          {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, &copy; <a href="https://opentopomap.org" target="_blank" rel="noopener">OpenTopoMap</a>',
+            maxZoom: 17
+          }
+        );
+
+        L.control.layers(
+          {
+            'OpenStreetMap': osmStandardLayer,
+            'CartoDB Voyager': cartoVoyagerLayer,
+            'OpenTopoMap (рельеф)': openTopoLayer
+          },
+          null,
+          { position: 'topright' }
+        ).addTo(map);
+
+        markersLayer = L.layerGroup().addTo(map);
+        routesLayer = L.layerGroup().addTo(map);
+        return true;
+      }
+
+      function ensureLeafletAndRender() {
+        if (initMap()) {
+          renderMap(true);
+          return;
+        }
+        const fallbackScript = document.createElement('script');
+        fallbackScript.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+        fallbackScript.onload = () => {
+          if (initMap()) {
+            renderMap(true);
+          } else {
+            showMapFallbackNotice();
+          }
+        };
+        fallbackScript.onerror = showMapFallbackNotice;
+        document.head.appendChild(fallbackScript);
+      }
+
+      function createPinIcon(point) {
+        const dayInfo = DAYS[point.day];
+        const isBase = point.day === 'base';
+
+        if (isBase) {
+          return L.divIcon({
+            className: 'custom-pin-wrapper',
+            html: `<div class="pin-marker pin-base" style="--pin-color: ${dayInfo.color};"><span class="pin-marker-label">${escapeHtml(point.code)}</span></div>`,
+            iconSize: [52, 36],
+            iconAnchor: [26, 34],
+            popupAnchor: [0, -34],
+            tooltipAnchor: [24, -18]
+          });
+        }
+
+        return L.divIcon({
+          className: 'custom-pin-wrapper',
+          html: `<div class="pin-marker" style="--pin-color: ${dayInfo.color};"><span class="pin-marker-label">${escapeHtml(point.code)}</span></div>`,
+          iconSize: [34, 42],
+          iconAnchor: [17, 40],
+          popupAnchor: [0, -38],
+          tooltipAnchor: [16, -24]
+        });
+      }
+
+      function createPopupHtml(point) {
+        const dayInfo = DAYS[point.day];
+        const badgeText = point.day === 'base'
+          ? 'База · Старт / Финиш'
+          : `${point.code} · ${dayInfo.shortLabel}`;
+        const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`;
+        const descClass = point.warning ? 'popup-desc is-warning' : 'popup-desc';
+
+        const regHtml = point.regNote
+          ? `<div class="popup-reg-box ${escapeHtml(point.regStatus || 'free')}">
+               <strong>${escapeHtml(point.regLabel || 'Регистрация')}</strong>
+               ${escapeHtml(point.regNote)}
+             </div>`
+          : '';
+
+        return `
+          <div class="popup-card">
+            <div class="popup-badge-row">
+              <span class="popup-badge" style="background: ${dayInfo.color};">${escapeHtml(badgeText)}</span>
+            </div>
+            <h3 class="popup-title">${escapeHtml(point.name)}</h3>
+            <p class="${descClass}">${escapeHtml(point.description)}</p>
+            ${regHtml}
+            <div class="popup-coords">${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}</div>
+            <a class="popup-gmaps-btn" href="${gmapsUrl}" target="_blank" rel="noopener noreferrer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+              <span>Открыть в Google Maps</span>
+            </a>
+          </div>
+        `;
+      }
+
+      function renderMap(shouldFitBounds = true) {
+        if (!map || !markersLayer || !routesLayer) return;
+
+        markersLayer.clearLayers();
+        routesLayer.clearLayers();
+        markerMap.clear();
+
+        const visiblePoints = getPointsForDay(activeDay);
+        const daysToDraw = activeDay === 'all' ? DAY_NUMBERS : [activeDay];
+
+        // Draw dashed route polylines
+        daysToDraw.forEach((dayNum) => {
+          const dayPoints = POINTS.filter((p) => p.day === dayNum);
+          if (!dayPoints.length) return;
+
+          const latLngs = [
+            [BASE_POINT.lat, BASE_POINT.lng],
+            ...dayPoints.map((p) => [p.lat, p.lng])
+          ];
+
+          const polyline = L.polyline(latLngs, {
+            color: DAYS[dayNum].color,
+            weight: activeDay === 'all' ? 3 : 4,
+            opacity: activeDay === 'all' ? 0.72 : 0.9,
+            dashArray: '8, 8',
+            lineJoin: 'round'
+          });
+          polyline.addTo(routesLayer);
+        });
+
+        // Draw custom markers + permanent tooltips
+        const boundsLatLngs = [];
+        visiblePoints.forEach((point) => {
+          const marker = L.marker([point.lat, point.lng], {
+            icon: createPinIcon(point),
+            zIndexOffset: point.day === 'base' ? 500 : 100
+          });
+
+          marker.bindPopup(createPopupHtml(point), {
+            maxWidth: 300,
+            autoPanPadding: [24, 24]
+          });
+
+          marker.bindTooltip(escapeHtml(point.name), {
+            permanent: true,
+            direction: 'right',
+            offset: [4, 0],
+            className: 'map-label-tooltip'
+          });
+
+          marker.on('click', () => {
+            setActivePointCard(point.id);
+          });
+
+          marker.addTo(markersLayer);
+          markerMap.set(point.id, marker);
+          boundsLatLngs.push([point.lat, point.lng]);
+        });
+
+        applyLabelsVisibility();
+
+        if (shouldFitBounds && boundsLatLngs.length > 0) {
+          const bounds = L.latLngBounds(boundsLatLngs);
+          map.fitBounds(bounds, {
+            paddingTopLeft: [48, 48],
+            paddingBottomRight: [isMobileViewport() ? 48 : 160, 48],
+            maxZoom: 13,
+            animate: true
+          });
+        }
+      }
+
+      function applyLabelsVisibility() {
+        mapEl.classList.toggle('labels-hidden', !showLabels);
+      }
+
+      // ============================================================
+      // Sidebar Rendering
+      // ============================================================
+      function renderFilterButtons() {
+        const filters = [
+          { id: 'all', label: 'Все дни', color: '#1e293b', showDot: false },
+          ...DAY_NUMBERS.map((num) => ({
+            id: num,
+            label: `День ${num}`,
+            color: DAYS[num].color,
+            showDot: true
+          }))
+        ];
+
+        dayFiltersEl.innerHTML = '';
+
+        filters.forEach((f) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'filter-btn' + (activeDay === f.id ? ' active' : '');
+          btn.style.setProperty('--btn-color', f.color);
+          btn.setAttribute('aria-pressed', String(activeDay === f.id));
+          btn.dataset.day = String(f.id);
+
+          if (f.showDot) {
+            const dot = document.createElement('span');
+            dot.className = 'filter-dot';
+            btn.appendChild(dot);
+          }
+
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = f.label;
+          btn.appendChild(labelSpan);
+
+          btn.addEventListener('click', () => {
+            if (activeDay === f.id) return;
+            activeDay = f.id;
+            activePointId = null;
+            updateUI(true);
+          });
+
+          dayFiltersEl.appendChild(btn);
+        });
+      }
+
+      function renderDayBanner() {
+        if (activeDay === 'all') {
+          dayBannerEl.hidden = true;
+          mobileMenuLabel.textContent = 'Маршрут · Все дни';
+          return;
+        }
+
+        const dayInfo = DAYS[activeDay];
+        const dayPointsCount = POINTS.filter((p) => p.day === activeDay).length;
+
+        dayBannerAccentEl.style.background = dayInfo.color;
+        dayBannerTitleEl.textContent = dayInfo.title;
+        dayBannerMetaEl.textContent = `Старт из базы + ${dayPointsCount} ${pluralizePoints(dayPointsCount)}`;
+        dayBannerEl.hidden = false;
+        mobileMenuLabel.textContent = `Маршрут · ${dayInfo.shortLabel}`;
+      }
+
+      function pluralizePoints(n) {
+        if (n === 1) return 'точка';
+        if (n >= 2 && n <= 4) return 'точки';
+        return 'точек';
+      }
+
+      function createPointCardElement(point) {
+        const dayInfo = DAYS[point.day];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'point-card' + (activePointId === point.id ? ' active' : '');
+        btn.style.setProperty('--point-color', dayInfo.color);
+        btn.dataset.pointId = point.id;
+
+        const pills = [];
+        if (point.regLabel) {
+          pills.push(`<span class="reg-pill ${escapeHtml(point.regStatus || 'free')}">${escapeHtml(point.regLabel)}</span>`);
+        }
+
+        btn.innerHTML = `
+          <span class="point-badge">${escapeHtml(point.code)}</span>
+          <span class="point-body">
+            <span class="point-name" style="display:block;">${escapeHtml(point.name)}</span>
+            <span class="point-desc" style="display:block;">${escapeHtml(point.description)}</span>
+            ${pills.length ? `<span class="point-pills">${pills.join('')}</span>` : ''}
+          </span>
+        `;
+
+        btn.addEventListener('click', () => {
+          focusPoint(point);
+        });
+
+        return btn;
+      }
+
+      function renderPointsList() {
+        pointsListEl.innerHTML = '';
+
+        if (activeDay === 'all') {
+          // Base section
+          const baseHeading = document.createElement('div');
+          baseHeading.className = 'day-group-heading';
+          baseHeading.innerHTML = `<span class="day-group-dot" style="background: ${DAYS.base.color};"></span><span>База маршрута</span>`;
+          pointsListEl.appendChild(baseHeading);
+          pointsListEl.appendChild(createPointCardElement(BASE_POINT));
+
+          // Day 1..5 sections
+          DAY_NUMBERS.forEach((dayNum) => {
+            const dayInfo = DAYS[dayNum];
+            const heading = document.createElement('div');
+            heading.className = 'day-group-heading';
+            heading.innerHTML = `<span class="day-group-dot" style="background: ${dayInfo.color};"></span><span>${escapeHtml(dayInfo.title)}</span>`;
+            pointsListEl.appendChild(heading);
+
+            POINTS.filter((p) => p.day === dayNum).forEach((point) => {
+              pointsListEl.appendChild(createPointCardElement(point));
+            });
+          });
+        } else {
+          const visiblePoints = getPointsForDay(activeDay);
+          visiblePoints.forEach((point) => {
+            pointsListEl.appendChild(createPointCardElement(point));
+          });
+        }
+      }
+
+      function setActivePointCard(pointId) {
+        activePointId = pointId;
+        const cards = pointsListEl.querySelectorAll('.point-card');
+        cards.forEach((card) => {
+          card.classList.toggle('active', card.dataset.pointId === pointId);
+        });
+      }
+
+      function focusPoint(point) {
+        setActivePointCard(point.id);
+        const marker = markerMap.get(point.id);
+
+        if (isMobileViewport()) {
+          closeMobileSidebar();
+        }
+
+        if (!map) return;
+
+        const targetZoom = Math.max(map.getZoom(), 13);
+        map.flyTo([point.lat, point.lng], targetZoom, {
+          duration: 0.75,
+          easeLinearity: 0.25
+        });
+
+        if (marker) {
+          setTimeout(() => {
+            marker.openPopup();
+          }, 260);
+        }
+      }
+
+      function updateUI(shouldFitBounds = true) {
+        renderFilterButtons();
+        renderDayBanner();
+        renderPointsList();
+        renderMap(shouldFitBounds);
+      }
+
+      // ============================================================
+      // KML & GPX Generators
+      // ============================================================
+      function generateKml() {
+        const stylesXml = Object.values(DAYS)
+          .map((d) => {
+            const kmlColor = hexToKmlColor(d.color, 'ff');
+            const lineColor = hexToKmlColor(d.color, 'cc');
+            return `    <Style id="style-${d.id}">
+      <IconStyle>
+        <color>${kmlColor}</color>
+        <scale>1.1</scale>
+        <Icon>
+          <href>https://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href>
+        </Icon>
+      </IconStyle>
+      <LineStyle>
+        <color>${lineColor}</color>
+        <width>4</width>
+      </LineStyle>
+    </Style>`;
+          })
+          .join('\n');
+
+        const baseFolderXml = `    <Folder>
+      <name>${escapeXml(DAYS.base.title)}</name>
+      <Placemark>
+        <name>${escapeXml(`${BASE_POINT.code} — ${BASE_POINT.name}`)}</name>
+        <description>${escapeXml(BASE_POINT.description)}</description>
+        <styleUrl>#style-base</styleUrl>
+        <Point>
+          <coordinates>${BASE_POINT.lng},${BASE_POINT.lat},0</coordinates>
+        </Point>
+      </Placemark>
+    </Folder>`;
+
+        const dayFoldersXml = DAY_NUMBERS.map((dayNum) => {
+          const dayInfo = DAYS[dayNum];
+          const dayPoints = POINTS.filter((p) => p.day === dayNum);
+
+          const placemarksXml = dayPoints
+            .map(
+              (p) => `      <Placemark>
+        <name>${escapeXml(`${p.code} — ${p.name}`)}</name>
+        <description>${escapeXml(p.description)}</description>
+        <styleUrl>#style-${dayNum}</styleUrl>
+        <Point>
+          <coordinates>${p.lng},${p.lat},0</coordinates>
+        </Point>
+      </Placemark>`
+            )
+            .join('\n');
+
+          const routeCoords = [BASE_POINT, ...dayPoints]
+            .map((p) => `${p.lng},${p.lat},0`)
+            .join(' ');
+
+          const routeLineXml = `      <Placemark>
+        <name>${escapeXml(`Маршрут: ${dayInfo.shortLabel}`)}</name>
+        <description>${escapeXml(dayInfo.title)}</description>
+        <styleUrl>#style-${dayNum}</styleUrl>
+        <LineString>
+          <tessellate>1</tessellate>
+          <coordinates>${routeCoords}</coordinates>
+        </LineString>
+      </Placemark>`;
+
+          return `    <Folder>
+      <name>${escapeXml(dayInfo.title)}</name>
+${placemarksXml}
+${routeLineXml}
+    </Folder>`;
+        }).join('\n');
+
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escapeXml('Тенерифе — 5-дневный автомаршрут (Пуэрто-де-ла-Крус)')}</name>
+    <description>${escapeXml('База в Пуэрто-де-ла-Крус и 5 дневных маршрутов по острову Тенерифе.')}</description>
+${stylesXml}
+${baseFolderXml}
+${dayFoldersXml}
+  </Document>
+</kml>`;
+      }
+
+      function generateGpx() {
+        const wptsXml = POINTS.map((p) => {
+          const dayLabel = p.day === 'base' ? 'База' : DAYS[p.day].shortLabel;
+          return `  <wpt lat="${p.lat}" lon="${p.lng}">
+    <name>${escapeXml(`${p.code} ${p.name}`)}</name>
+    <cmt>${escapeXml(dayLabel)}</cmt>
+    <desc>${escapeXml(p.description)}</desc>
+    <sym>${p.day === 'base' ? 'Lodging' : 'Scenic Area'}</sym>
+  </wpt>`;
+        }).join('\n');
+
+        const routesXml = DAY_NUMBERS.map((dayNum) => {
+          const dayInfo = DAYS[dayNum];
+          const dayPoints = [BASE_POINT, ...POINTS.filter((p) => p.day === dayNum)];
+
+          const rteptsXml = dayPoints
+            .map(
+              (p) => `    <rtept lat="${p.lat}" lon="${p.lng}">
+      <name>${escapeXml(`${p.code} ${p.name}`)}</name>
+      <desc>${escapeXml(p.description)}</desc>
+    </rtept>`
+            )
+            .join('\n');
+
+          return `  <rte>
+    <name>${escapeXml(dayInfo.title)}</name>
+    <desc>${escapeXml(`Автомаршрут из Пуэрто-де-ла-Крус (${dayInfo.shortLabel})`)}</desc>
+${rteptsXml}
+  </rte>`;
+        }).join('\n');
+
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Tenerife 5-Day Route Map" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <name>${escapeXml('Тенерифе — 5-дневный автомаршрут (Пуэрто-де-ла-Крус)')}</name>
+    <desc>${escapeXml('Точки и дневные маршруты по острову Тенерифе с базой в Пуэрто-де-ла-Крус.')}</desc>
+  </metadata>
+${wptsXml}
+${routesXml}
+</gpx>`;
+      }
+
+      // ============================================================
+      // Download + Modal with Clipboard Fallback
+      // ============================================================
+      function triggerFileDownload(content, filename, mimeType) {
+        try {
+          const blob = new Blob([content], { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        } catch (err) {
+          // Download may be blocked in sandboxed iframes; modal provides full XML copy fallback.
+        }
+      }
+
+      function openExportModal({ format, filename, mimeType, content, hint }) {
+        lastExportPayload = { format, filename, mimeType, content, hint };
+
+        // 1. Trigger standard Blob download
+        triggerFileDownload(content, filename, mimeType);
+
+        // 2. Simultaneously open modal with readonly XML textarea + copy button
+        exportModalTitleEl.textContent = `Экспорт ${format}`;
+        exportModalSubtitleEl.textContent = `Файл: ${filename}`;
+        exportModalHintEl.textContent = hint;
+        exportTextareaEl.value = content;
+
+        resetCopyButtonState();
+        exportModalEl.classList.add('open');
+        exportTextareaEl.scrollTop = 0;
+      }
+
+      function closeExportModal() {
+        exportModalEl.classList.remove('open');
+      }
+
+      let copyFeedbackTimer = null;
+
+      function resetCopyButtonState() {
+        if (copyFeedbackTimer) {
+          clearTimeout(copyFeedbackTimer);
+          copyFeedbackTimer = null;
+        }
+        modalCopyBtn.classList.remove('copied');
+        modalCopyBtn.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>Скопировать весь код</span>
+        `;
+      }
+
+      function showCopiedFeedback() {
+        if (copyFeedbackTimer) {
+          clearTimeout(copyFeedbackTimer);
+        }
+        modalCopyBtn.classList.add('copied');
+        modalCopyBtn.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>Код скопирован!</span>
+        `;
+        copyFeedbackTimer = setTimeout(resetCopyButtonState, 2400);
+      }
+
+      async function copyExportCode() {
+        const text = exportTextareaEl.value;
+        let copied = false;
+
+        if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await Promise.race([
+              navigator.clipboard.writeText(text),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 300))
+            ]);
+            copied = true;
+          } catch (err) {
+            copied = false;
+          }
+        }
+
+        if (!copied) {
+          exportTextareaEl.focus();
+          exportTextareaEl.select();
+          exportTextareaEl.setSelectionRange(0, text.length);
+          try {
+            copied = document.execCommand('copy');
+          } catch (err) {
+            copied = false;
+          }
+        }
+
+        if (copied) {
+          showCopiedFeedback();
+        }
+      }
+
+      // ============================================================
+      // Event Listeners
+      // ============================================================
+      toggleLabelsEl.addEventListener('change', (e) => {
+        showLabels = e.target.checked;
+        applyLabelsVisibility();
+      });
+
+      mobileMenuBtn.addEventListener('click', openMobileSidebar);
+      mobileCloseBtn.addEventListener('click', closeMobileSidebar);
+      backdropEl.addEventListener('click', closeMobileSidebar);
+
+      btnExportKml.addEventListener('click', () => {
+        openExportModal({
+          format: 'KML (Google My Maps)',
+          filename: 'tenerife-5-days-route.kml',
+          mimeType: 'application/vnd.google-earth.kml+xml;charset=utf-8',
+          content: generateKml(),
+          hint: 'Скачивание файла запущено автоматически. Если браузер заблокировал загрузку, скопируйте XML-код ниже, сохраните его как tenerife-5-days-route.kml и импортируйте в Google My Maps (слои по дням сохранятся).'
+        });
+      });
+
+      btnExportGpx.addEventListener('click', () => {
+        openExportModal({
+          format: 'GPX (OsmAnd / навигатор)',
+          filename: 'tenerife-5-days-route.gpx',
+          mimeType: 'application/gpx+xml;charset=utf-8',
+          content: generateGpx(),
+          hint: 'Скачивание файла запущено автоматически. Если браузер заблокировал загрузку, скопируйте XML-код ниже и сохраните как tenerife-5-days-route.gpx для импорта в OsmAnd, Organic Maps или другой навигатор.'
+        });
+      });
+
+      modalCloseBtn.addEventListener('click', closeExportModal);
+      exportModalEl.addEventListener('click', (e) => {
+        if (e.target === exportModalEl) {
+          closeExportModal();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (exportModalEl.classList.contains('open')) {
+            closeExportModal();
+          } else if (sidebarEl.classList.contains('open')) {
+            closeMobileSidebar();
+          }
+        }
+      });
+
+      modalCopyBtn.addEventListener('click', copyExportCode);
+
+      modalDownloadAgainBtn.addEventListener('click', () => {
+        if (!lastExportPayload) return;
+        triggerFileDownload(
+          lastExportPayload.content,
+          lastExportPayload.filename,
+          lastExportPayload.mimeType
+        );
+      });
+
+      window.addEventListener('resize', () => {
+        if (!isMobileViewport() && sidebarEl.classList.contains('open')) {
+          closeMobileSidebar();
+        }
+        if (map) {
+          map.invalidateSize();
+        }
+      });
+
+      // ============================================================
+      // Initial Render
+      // ============================================================
+      updateUI(false);
+      ensureLeafletAndRender();
+    })();
+  </script>
+</body>
+</html>
