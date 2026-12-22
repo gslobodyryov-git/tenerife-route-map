@@ -100,30 +100,40 @@ def check_availability(
     return dict(sorted(results.items()))
 
 
-def load_state(state_path: Path) -> tuple[dict[str, list[dict[str, Any]]], float]:
-    """Return (previous_slots, last_heartbeat_ts). Supports legacy flat state format."""
+def load_state(state_path: Path) -> tuple[dict[str, list[dict[str, Any]]], float, list[str], int]:
+    """Return (previous_slots, last_heartbeat_ts, subscribers, last_update_id)."""
     if not state_path.exists():
-        return {}, 0.0
+        return {}, 0.0, [], 0
     try:
         raw = json.loads(state_path.read_text(encoding="utf-8"))
         if isinstance(raw, dict) and "slots" in raw:
-            return raw.get("slots", {}), float(raw.get("last_heartbeat_ts", 0.0))
+            subs = [str(c) for c in raw.get("subscribers", []) if str(c).strip()]
+            return (
+                raw.get("slots", {}),
+                float(raw.get("last_heartbeat_ts", 0.0)),
+                sorted(set(subs)),
+                int(raw.get("last_update_id", 0)),
+            )
         if isinstance(raw, dict):
-            return raw, 0.0
+            return raw, 0.0, [], 0
     except Exception:
         pass
-    return {}, 0.0
+    return {}, 0.0, [], 0
 
 
 def save_state(
     state_path: Path,
     slots: dict[str, list[dict[str, Any]]],
     last_heartbeat_ts: float,
+    subscribers: list[str],
+    last_update_id: int,
 ) -> None:
     state_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "slots": slots,
         "last_heartbeat_ts": last_heartbeat_ts,
+        "subscribers": sorted(set(str(c) for c in subscribers if str(c).strip())),
+        "last_update_id": last_update_id,
     }
     state_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -150,7 +160,8 @@ def send_telegram(
     chat_id: str,
     text: str,
     silent: bool = False,
-) -> None:
+) -> bool:
+    """Send a Telegram message. Returns False if the user blocked the bot (403)."""
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     data = urllib.parse.urlencode(
         {
@@ -162,10 +173,131 @@ def send_telegram(
         }
     ).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        result = json.loads(resp.read().decode("utf-8"))
-        if not result.get("ok"):
-            raise RuntimeError(f"Telegram API error: {result}")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+            if not result.get("ok"):
+                raise RuntimeError(f"Telegram API error: {result}")
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            print(f"Subscriber {chat_id} blocked the bot (HTTP 403); removing.", file=sys.stderr)
+            return False
+        raise
+
+
+def sync_subscribers(
+    bot_token: str,
+    persisted_subs: list[str],
+    last_update_id: int,
+    seed_chat_ids: list[str],
+    start_date: dt.date,
+    end_date: dt.date,
+    time_from: str,
+    time_to: str,
+    min_tickets: int,
+) -> tuple[list[str], int]:
+    """Fetch new Telegram updates to add/remove subscribers and welcome newly joined users."""
+    known_before = set(persisted_subs) | set(seed_chat_ids)
+    subs = set(known_before)
+    max_update_id = last_update_id
+
+    if not bot_token:
+        return sorted(subs), max_update_id
+
+    params = {"timeout": "0"}
+    if last_update_id > 0:
+        params["offset"] = str(last_update_id + 1)
+    url = f"https://api.telegram.org/bot{bot_token}/getUpdates?{urllib.parse.urlencode(params)}"
+
+    try:
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        print(f"WARNING: getUpdates failed ({e}); using existing subscribers.", file=sys.stderr)
+        return sorted(subs), max_update_id
+
+    newly_joined: set[str] = set()
+    unsubscribed: set[str] = set()
+
+    for item in payload.get("result", []):
+        uid = int(item.get("update_id", 0))
+        if uid > max_update_id:
+            max_update_id = uid
+
+        if "my_chat_member" in item:
+            mcm = item["my_chat_member"]
+            cid = str(mcm.get("chat", {}).get("id", ""))
+            status = mcm.get("new_chat_member", {}).get("status", "")
+            if cid and status in ("kicked", "left"):
+                subs.discard(cid)
+                newly_joined.discard(cid)
+            continue
+
+        msg = item.get("message") or item.get("edited_message")
+        if not msg or "chat" not in msg:
+            continue
+        cid = str(msg["chat"]["id"])
+        text = str(msg.get("text", "")).strip().lower()
+
+        if text.startswith("/stop") or text.startswith("/unsubscribe"):
+            subs.discard(cid)
+            newly_joined.discard(cid)
+            unsubscribed.add(cid)
+        else:
+            if cid not in subs:
+                newly_joined.add(cid)
+            subs.add(cid)
+            unsubscribed.discard(cid)
+
+    d_range = f"{start_date.strftime('%d.%m')}–{end_date.strftime('%d.%m')}"
+    for cid in sorted(newly_joined):
+        welcome = (
+            f"✅ <b>Вы подписаны на мониторинг билетов Volcano Teide!</b>\n\n"
+            f"• <b>Билет:</b> {PRODUCT_NAME}\n"
+            f"• <b>Даты:</b> {d_range}, <b>время:</b> {time_from}–{time_to}\n"
+            f"• <b>Минимум билетов на одно время:</b> ≥ {min_tickets}\n"
+            f"• 🩶 Раз в час — тихий тик, что проверка работает\n"
+            f"• 🚨🔥🚡 Сразу со звуком — как только появятся билеты\n\n"
+            f"Чтобы отписаться, отправьте /stop"
+        )
+        try:
+            if not send_telegram(bot_token, cid, welcome, silent=False):
+                subs.discard(cid)
+        except Exception as e:
+            print(f"WARNING: failed to send welcome to {cid}: {e}", file=sys.stderr)
+
+    for cid in sorted(unsubscribed):
+        try:
+            send_telegram(
+                bot_token,
+                cid,
+                "🔕 Вы отписаны от уведомлений Volcano Teide. Чтобы подписаться снова, отправьте /start.",
+                silent=True,
+            )
+        except Exception as e:
+            print(f"WARNING: failed to send unsubscribe ack to {cid}: {e}", file=sys.stderr)
+
+    return sorted(subs), max_update_id
+
+
+def broadcast_telegram(
+    bot_token: str,
+    subscribers: list[str],
+    text: str,
+    silent: bool = False,
+) -> list[str]:
+    """Send message to all subscribers; returns updated active subscriber list."""
+    active: list[str] = []
+    for cid in subscribers:
+        try:
+            ok = send_telegram(bot_token, cid, text, silent=silent)
+            if ok:
+                active.append(cid)
+        except Exception as e:
+            print(f"ERROR sending Telegram message to {cid}: {e}", file=sys.stderr)
+            active.append(cid)  # keep subscriber on transient errors
+    return active
 
 
 def format_alert(
@@ -230,7 +362,22 @@ def main() -> int:
         return 0
 
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    raw_chat_ids = os.environ.get("TELEGRAM_CHAT_ID", "")
+    seed_chat_ids = [c.strip() for c in raw_chat_ids.split(",") if c.strip()]
+
+    prev_slots, last_heartbeat_ts, persisted_subs, last_update_id = load_state(args.state_file)
+    subscribers, last_update_id = sync_subscribers(
+        bot_token=bot_token,
+        persisted_subs=persisted_subs,
+        last_update_id=last_update_id,
+        seed_chat_ids=seed_chat_ids,
+        start_date=start_date,
+        end_date=end_date,
+        time_from=args.time_from,
+        time_to=args.time_to,
+        min_tickets=args.min_tickets,
+    )
+    print(f"Active subscribers ({len(subscribers)}): {subscribers}")
 
     try:
         current = check_availability(
@@ -242,9 +389,9 @@ def main() -> int:
         )
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
         print(f"ERROR fetching availability: {e}", file=sys.stderr)
+        save_state(args.state_file, prev_slots, last_heartbeat_ts, subscribers, last_update_id)
         return 1
 
-    prev_slots, last_heartbeat_ts = load_state(args.state_file)
     new_slots = find_new_slots(current, prev_slots)
     now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
 
@@ -253,8 +400,8 @@ def main() -> int:
     print(f"Checked {start_date}..{end_date} ({args.time_from}-{args.time_to}, >= {args.min_tickets}): current={total_current}, new={total_new}")
 
     if args.test:
-        if not bot_token or not chat_id:
-            print("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set for --test", file=sys.stderr)
+        if not bot_token or not subscribers:
+            print("TELEGRAM_BOT_TOKEN and at least one subscriber must be present for --test", file=sys.stderr)
             return 1
         status_line = (
             "Найдены слоты:\n" + "\n".join(
@@ -270,20 +417,20 @@ def main() -> int:
             f"• <b>Даты:</b> {start_date} – {end_date}\n"
             f"• <b>Время:</b> {args.time_from} – {args.time_to}\n"
             f"• <b>Билетов на одно время:</b> ≥ {args.min_tickets}\n"
-            f"• <b>Интервал:</b> каждые 15 минут (24/7)\n"
+            f"• <b>Подписчиков бота:</b> {len(subscribers)}\n"
             f"• <b>Тик раз в час:</b> 🩶 (бесшумно)\n"
             f"• <b>Наличие билетов:</b> 🚨🔥🚡 (со звуком)\n\n"
             f"{status_line}\n\n"
             f"👉 <a href=\"{BOOKING_URL}\">Страница бронирования</a>"
         )
-        send_telegram(bot_token, chat_id, msg, silent=False)
-        save_state(args.state_file, current, now_ts)
-        print("Test notification sent to Telegram.")
+        subscribers = broadcast_telegram(bot_token, subscribers, msg, silent=False)
+        save_state(args.state_file, current, now_ts, subscribers, last_update_id)
+        print(f"Test notification sent to {len(subscribers)} subscriber(s).")
         return 0
 
     if new_slots:
-        if not bot_token or not chat_id:
-            print("FOUND NEW SLOTS, but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID missing!", file=sys.stderr)
+        if not bot_token or not subscribers:
+            print("FOUND NEW SLOTS, but TELEGRAM_BOT_TOKEN / subscribers missing!", file=sys.stderr)
             print(json.dumps(new_slots, ensure_ascii=False))
             return 1
         msg = format_alert(
@@ -295,19 +442,19 @@ def main() -> int:
             time_from=args.time_from,
             time_to=args.time_to,
         )
-        send_telegram(bot_token, chat_id, msg, silent=False)
-        save_state(args.state_file, current, now_ts)
-        print("Alert sent to Telegram:", json.dumps(new_slots, ensure_ascii=False))
+        subscribers = broadcast_telegram(bot_token, subscribers, msg, silent=False)
+        save_state(args.state_file, current, now_ts, subscribers, last_update_id)
+        print(f"Alert sent to {len(subscribers)} subscriber(s):", json.dumps(new_slots, ensure_ascii=False))
         return 0
 
     if args.heartbeat_seconds > 0 and (now_ts - last_heartbeat_ts) >= args.heartbeat_seconds:
-        if bot_token and chat_id:
+        if bot_token and subscribers:
             hb = format_heartbeat(start_date, end_date, args.time_from, args.time_to, total_current)
-            send_telegram(bot_token, chat_id, hb, silent=True)
+            subscribers = broadcast_telegram(bot_token, subscribers, hb, silent=True)
             last_heartbeat_ts = now_ts
-            print("Silent hourly heartbeat sent to Telegram.")
+            print(f"Silent hourly heartbeat sent to {len(subscribers)} subscriber(s).")
 
-    save_state(args.state_file, current, last_heartbeat_ts)
+    save_state(args.state_file, current, last_heartbeat_ts, subscribers, last_update_id)
     return 0
 
 
