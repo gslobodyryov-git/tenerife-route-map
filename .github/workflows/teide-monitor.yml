@@ -1,0 +1,55 @@
+name: Volcano Teide Ticket Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_notify:
+        description: 'Send a test Telegram notification'
+        required: false
+        default: 'false'
+        type: boolean
+
+concurrency:
+  group: teide-ticket-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore previous availability state
+        uses: actions/cache/restore@v4
+        with:
+          path: teide-monitor/state.json
+          key: teide-state-${{ github.run_id }}
+          restore-keys: |
+            teide-state-
+
+      - name: Check Volcano Teide availability and notify Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DATE_FROM: '2026-12-23'
+          DATE_TO: '2026-12-28'
+          TIME_FROM: '08:00'
+          TIME_TO: '15:00'
+          MIN_TICKETS: '2'
+        run: |
+          if [ "${{ inputs.test_notify }}" = "true" ]; then
+            python3 teide-monitor/check_and_notify.py --state-file teide-monitor/state.json --test
+          else
+            python3 teide-monitor/check_and_notify.py --state-file teide-monitor/state.json
+          fi
+
+      - name: Save availability state
+        if: always() && hashFiles('teide-monitor/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: teide-monitor/state.json
+          key: teide-state-${{ github.run_id }}
