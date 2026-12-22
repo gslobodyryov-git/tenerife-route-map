@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       test_notify:
-        description: 'Send a test Telegram notification'
+        description: 'Send a test Telegram notification message'
         required: false
         default: 'false'
         type: boolean
