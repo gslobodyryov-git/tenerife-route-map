@@ -53,12 +53,18 @@ def fetch_month_availability(year_month: str, timeout: int = 20) -> list[dict[st
     return payload.get("availability", [])
 
 
+def _to_minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
 def check_availability(
     start_date: dt.date,
     end_date: dt.date,
     min_tickets: int = 2,
     time_from: str = "08:00",
     time_to: str = "15:00",
+    max_spread_minutes: int = 30,
 ) -> dict[str, list[dict[str, Any]]]:
     results: dict[str, list[dict[str, Any]]] = {}
 
@@ -75,27 +81,60 @@ def check_availability(
             if not (start_date <= d <= end_date):
                 continue
 
-            matching_slots: list[dict[str, Any]] = []
+            exact_slots: list[dict[str, Any]] = []
+            single_slots: list[dict[str, Any]] = []
+
             for s in day.get("sessions", []):
                 avail = int(s.get("available", 0))
-                if avail < min_tickets:
+                if avail <= 0:
                     continue
                 session_time = str(s.get("session", ""))[:5]
                 if time_from and session_time < time_from:
                     continue
                 if time_to and session_time > time_to:
                     continue
-                matching_slots.append(
-                    {
-                        "time": session_time,
-                        "available": avail,
-                        "max_quantity": int(s.get("max_quantity", 0)),
-                    }
-                )
+                if avail >= min_tickets:
+                    exact_slots.append(
+                        {
+                            "time": session_time,
+                            "available": avail,
+                            "max_quantity": int(s.get("max_quantity", 0)),
+                            "kind": "exact",
+                        }
+                    )
+                elif min_tickets == 2 and max_spread_minutes > 0 and avail == 1:
+                    single_slots.append(
+                        {
+                            "time": session_time,
+                            "available": avail,
+                            "max_quantity": int(s.get("max_quantity", 0)),
+                        }
+                    )
 
-            if matching_slots:
-                matching_slots.sort(key=lambda x: x["time"])
-                results[date_str] = matching_slots
+            exact_slots.sort(key=lambda x: x["time"])
+            single_slots.sort(key=lambda x: x["time"])
+
+            split_pairs: list[dict[str, Any]] = []
+            for i in range(len(single_slots)):
+                t1 = _to_minutes(single_slots[i]["time"])
+                for j in range(i + 1, len(single_slots)):
+                    t2 = _to_minutes(single_slots[j]["time"])
+                    diff = t2 - t1
+                    if diff <= max_spread_minutes:
+                        split_pairs.append(
+                            {
+                                "time": f"{single_slots[i]['time']}+{single_slots[j]['time']}",
+                                "available": 2,
+                                "spread_minutes": diff,
+                                "kind": "split",
+                            }
+                        )
+                    else:
+                        break
+
+            combined = exact_slots + split_pairs
+            if combined:
+                results[date_str] = combined
 
     return dict(sorted(results.items()))
 
@@ -300,28 +339,46 @@ def broadcast_telegram(
     return active
 
 
+def format_slot(s: dict[str, Any], bold: bool = True) -> str:
+    is_split = s.get("kind") == "split" or "+" in str(s.get("time", ""))
+    if is_split:
+        t1, t2 = str(s["time"]).split("+", 1)
+        spread = s.get("spread_minutes")
+        spread_txt = f", разброс {spread} мин" if spread is not None else ""
+        label = f"<b>{t1} + {t2}</b>" if bold else f"{t1} + {t2}"
+        return f"⏱ {label} (по 1 шт.{spread_txt})"
+    label = f"<b>{s['time']}</b>" if bold else s["time"]
+    return f"🎯 {label} ({s['available']} шт.)"
+
+
 def format_alert(
     new_slots: dict[str, list[dict[str, Any]]],
     all_slots: dict[str, list[dict[str, Any]]],
     min_tickets: int,
+    max_spread_minutes: int,
     start_date: dt.date,
     end_date: dt.date,
     time_from: str,
     time_to: str,
 ) -> str:
+    rule_note = (
+        f"≥{min_tickets} бил. на одно время или по 1 в пределах {max_spread_minutes} мин"
+        if min_tickets == 2 and max_spread_minutes > 0
+        else f"мин. {min_tickets} бил. на одно время"
+    )
     lines = [
         "🚨🔥🚡 <b>БИЛЕТЫ ПОЯВИЛИСЬ! Volcano Teide</b>",
-        f"<i>{PRODUCT_NAME} (мин. {min_tickets} бил. на одно время)</i>",
+        f"<i>{PRODUCT_NAME} ({rule_note})</i>",
         "",
     ]
     for date_str, slots in new_slots.items():
-        slot_str = ", ".join(f"<b>{s['time']}</b> ({s['available']} шт.)" for s in slots)
+        slot_str = "; ".join(format_slot(s, bold=True) for s in slots)
         lines.append(f"📅 <b>{date_str}</b>: {slot_str}")
 
     if all_slots != new_slots:
-        lines.extend(["", f"Все доступные слоты ({start_date} – {end_date}, {time_from}–{time_to}):"])
+        lines.extend(["", f"Все доступные варианты ({start_date} – {end_date}, {time_from}–{time_to}):"])
         for date_str, slots in all_slots.items():
-            slot_str = ", ".join(f"{s['time']} ({s['available']} шт.)" for s in slots)
+            slot_str = "; ".join(format_slot(s, bold=False) for s in slots)
             lines.append(f"• {date_str}: {slot_str}")
 
     lines.extend(["", f"👉 <a href=\"{BOOKING_URL}\">ОТКРЫТЬ БРОНИРОВАНИЕ</a>"])
@@ -338,8 +395,8 @@ def format_heartbeat(
     now_str = dt.datetime.now(dt.timezone.utc).strftime("%H:%M")
     d_range = f"{start_date.strftime('%d.%m')}–{end_date.strftime('%d.%m')}"
     if total_current == 0:
-        return f"🩶 {now_str} — проверено, билетов на двоих ({d_range}, {time_from}–{time_to}) пока нет"
-    return f"🩶 {now_str} — проверено, активных слотов на двоих: {total_current} (новых нет)"
+        return f"🩶 {now_str} — проверено, билетов на двоих ({d_range}, {time_from}–{time_to}, до 30 мин разброса) пока нет"
+    return f"🩶 {now_str} — проверено, активных вариантов на двоих: {total_current} (новых нет)"
 
 
 def main() -> int:
@@ -349,6 +406,7 @@ def main() -> int:
     p.add_argument("--time-from", default=os.environ.get("TIME_FROM", "08:00"))
     p.add_argument("--time-to", default=os.environ.get("TIME_TO", "15:00"))
     p.add_argument("--min-tickets", type=int, default=int(os.environ.get("MIN_TICKETS", "2")))
+    p.add_argument("--max-spread-minutes", type=int, default=int(os.environ.get("MAX_SPREAD_MINUTES", "30")))
     p.add_argument("--heartbeat-seconds", type=int, default=int(os.environ.get("HEARTBEAT_SECONDS", "3300")))
     p.add_argument("--state-file", type=Path, default=Path("state.json"))
     p.add_argument("--test", action="store_true", help="Send a test Telegram message with current status")
@@ -386,6 +444,7 @@ def main() -> int:
             min_tickets=args.min_tickets,
             time_from=args.time_from,
             time_to=args.time_to,
+            max_spread_minutes=args.max_spread_minutes,
         )
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
         print(f"ERROR fetching availability: {e}", file=sys.stderr)
@@ -397,26 +456,29 @@ def main() -> int:
 
     total_current = sum(len(v) for v in current.values())
     total_new = sum(len(v) for v in new_slots.values())
-    print(f"Checked {start_date}..{end_date} ({args.time_from}-{args.time_to}, >= {args.min_tickets}): current={total_current}, new={total_new}")
+    print(
+        f"Checked {start_date}..{end_date} ({args.time_from}-{args.time_to}, "
+        f">={args.min_tickets} or spread<={args.max_spread_minutes}m): current={total_current}, new={total_new}"
+    )
 
     if args.test:
         if not bot_token or not subscribers:
             print("TELEGRAM_BOT_TOKEN and at least one subscriber must be present for --test", file=sys.stderr)
             return 1
         status_line = (
-            "Найдены слоты:\n" + "\n".join(
-                f"• {d}: " + ", ".join(f"{s['time']} ({s['available']} шт.)" for s in sl)
+            "Найдены варианты:\n" + "\n".join(
+                f"• {d}: " + "; ".join(format_slot(s, bold=False) for s in sl)
                 for d, sl in current.items()
             )
             if current
-            else "Сейчас подходящих слотов на двоих в этом диапазоне нет."
+            else "Сейчас подходящих вариантов на двоих в этом диапазоне нет."
         )
         msg = (
             f"✅ <b>[Тест] GitHub Actions мониторинг Volcano Teide активен</b>\n\n"
             f"• <b>Билет:</b> {PRODUCT_NAME}\n"
             f"• <b>Даты:</b> {start_date} – {end_date}\n"
             f"• <b>Время:</b> {args.time_from} – {args.time_to}\n"
-            f"• <b>Билетов на одно время:</b> ≥ {args.min_tickets}\n"
+            f"• <b>Условие:</b> ≥ {args.min_tickets} бил. на одно время <b>или</b> по 1 билету с разбросом ≤ {args.max_spread_minutes} мин\n"
             f"• <b>Подписчиков бота:</b> {len(subscribers)}\n"
             f"• <b>Тик раз в час:</b> 🩶 (бесшумно)\n"
             f"• <b>Наличие билетов:</b> 🚨🔥🚡 (со звуком)\n\n"
@@ -437,6 +499,7 @@ def main() -> int:
             new_slots=new_slots,
             all_slots=current,
             min_tickets=args.min_tickets,
+            max_spread_minutes=args.max_spread_minutes,
             start_date=start_date,
             end_date=end_date,
             time_from=args.time_from,
