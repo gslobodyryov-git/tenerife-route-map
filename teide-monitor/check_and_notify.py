@@ -100,32 +100,57 @@ def check_availability(
     return dict(sorted(results.items()))
 
 
-def diff_with_state(
-    current: dict[str, list[dict[str, Any]]],
+def load_state(state_path: Path) -> tuple[dict[str, list[dict[str, Any]]], float]:
+    """Return (previous_slots, last_heartbeat_ts). Supports legacy flat state format."""
+    if not state_path.exists():
+        return {}, 0.0
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and "slots" in raw:
+            return raw.get("slots", {}), float(raw.get("last_heartbeat_ts", 0.0))
+        if isinstance(raw, dict):
+            return raw, 0.0
+    except Exception:
+        pass
+    return {}, 0.0
+
+
+def save_state(
     state_path: Path,
+    slots: dict[str, list[dict[str, Any]]],
+    last_heartbeat_ts: float,
+) -> None:
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "slots": slots,
+        "last_heartbeat_ts": last_heartbeat_ts,
+    }
+    state_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def find_new_slots(
+    current: dict[str, list[dict[str, Any]]],
+    prev_slots: dict[str, list[dict[str, Any]]],
 ) -> dict[str, list[dict[str, Any]]]:
     prev_keys: set[tuple[str, str]] = set()
-    if state_path.exists():
-        try:
-            prev = json.loads(state_path.read_text(encoding="utf-8"))
-            for date_str, slots in prev.items():
-                for slot in slots:
-                    prev_keys.add((date_str, slot["time"]))
-        except Exception:
-            prev_keys = set()
+    for date_str, slots in prev_slots.items():
+        for slot in slots:
+            prev_keys.add((date_str, slot["time"]))
 
     new_only: dict[str, list[dict[str, Any]]] = {}
     for date_str, slots in current.items():
         fresh = [s for s in slots if (date_str, s["time"]) not in prev_keys]
         if fresh:
             new_only[date_str] = fresh
-
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
     return new_only
 
 
-def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
+def send_telegram(
+    bot_token: str,
+    chat_id: str,
+    text: str,
+    silent: bool = False,
+) -> None:
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     data = urllib.parse.urlencode(
         {
@@ -133,6 +158,7 @@ def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
             "text": text,
             "parse_mode": "HTML",
             "disable_web_page_preview": "true",
+            "disable_notification": "true" if silent else "false",
         }
     ).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
@@ -152,7 +178,7 @@ def format_alert(
     time_to: str,
 ) -> str:
     lines = [
-        f"🚡 <b>Появились билеты Volcano Teide!</b>",
+        "🚨🔥🚡 <b>БИЛЕТЫ ПОЯВИЛИСЬ! Volcano Teide</b>",
         f"<i>{PRODUCT_NAME} (мин. {min_tickets} бил. на одно время)</i>",
         "",
     ]
@@ -166,8 +192,22 @@ def format_alert(
             slot_str = ", ".join(f"{s['time']} ({s['available']} шт.)" for s in slots)
             lines.append(f"• {date_str}: {slot_str}")
 
-    lines.extend(["", f"👉 <a href=\"{BOOKING_URL}\">Открыть бронирование</a>"])
+    lines.extend(["", f"👉 <a href=\"{BOOKING_URL}\">ОТКРЫТЬ БРОНИРОВАНИЕ</a>"])
     return "\n".join(lines)
+
+
+def format_heartbeat(
+    start_date: dt.date,
+    end_date: dt.date,
+    time_from: str,
+    time_to: str,
+    total_current: int,
+) -> str:
+    now_str = dt.datetime.now(dt.timezone.utc).strftime("%H:%M")
+    d_range = f"{start_date.strftime('%d.%m')}–{end_date.strftime('%d.%m')}"
+    if total_current == 0:
+        return f"🩶 {now_str} — проверено, билетов на двоих ({d_range}, {time_from}–{time_to}) пока нет"
+    return f"🩶 {now_str} — проверено, активных слотов на двоих: {total_current} (новых нет)"
 
 
 def main() -> int:
@@ -177,6 +217,7 @@ def main() -> int:
     p.add_argument("--time-from", default=os.environ.get("TIME_FROM", "08:00"))
     p.add_argument("--time-to", default=os.environ.get("TIME_TO", "15:00"))
     p.add_argument("--min-tickets", type=int, default=int(os.environ.get("MIN_TICKETS", "2")))
+    p.add_argument("--heartbeat-seconds", type=int, default=int(os.environ.get("HEARTBEAT_SECONDS", "3300")))
     p.add_argument("--state-file", type=Path, default=Path("state.json"))
     p.add_argument("--test", action="store_true", help="Send a test Telegram message with current status")
     args = p.parse_args()
@@ -203,7 +244,10 @@ def main() -> int:
         print(f"ERROR fetching availability: {e}", file=sys.stderr)
         return 1
 
-    new_slots = diff_with_state(current, args.state_file)
+    prev_slots, last_heartbeat_ts = load_state(args.state_file)
+    new_slots = find_new_slots(current, prev_slots)
+    now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
+
     total_current = sum(len(v) for v in current.values())
     total_new = sum(len(v) for v in new_slots.values())
     print(f"Checked {start_date}..{end_date} ({args.time_from}-{args.time_to}, >= {args.min_tickets}): current={total_current}, new={total_new}")
@@ -226,11 +270,14 @@ def main() -> int:
             f"• <b>Даты:</b> {start_date} – {end_date}\n"
             f"• <b>Время:</b> {args.time_from} – {args.time_to}\n"
             f"• <b>Билетов на одно время:</b> ≥ {args.min_tickets}\n"
-            f"• <b>Интервал:</b> каждые 15 минут (24/7)\n\n"
+            f"• <b>Интервал:</b> каждые 15 минут (24/7)\n"
+            f"• <b>Тик раз в час:</b> 🩶 (бесшумно)\n"
+            f"• <b>Наличие билетов:</b> 🚨🔥🚡 (со звуком)\n\n"
             f"{status_line}\n\n"
             f"👉 <a href=\"{BOOKING_URL}\">Страница бронирования</a>"
         )
-        send_telegram(bot_token, chat_id, msg)
+        send_telegram(bot_token, chat_id, msg, silent=False)
+        save_state(args.state_file, current, now_ts)
         print("Test notification sent to Telegram.")
         return 0
 
@@ -248,9 +295,19 @@ def main() -> int:
             time_from=args.time_from,
             time_to=args.time_to,
         )
-        send_telegram(bot_token, chat_id, msg)
+        send_telegram(bot_token, chat_id, msg, silent=False)
+        save_state(args.state_file, current, now_ts)
         print("Alert sent to Telegram:", json.dumps(new_slots, ensure_ascii=False))
+        return 0
 
+    if args.heartbeat_seconds > 0 and (now_ts - last_heartbeat_ts) >= args.heartbeat_seconds:
+        if bot_token and chat_id:
+            hb = format_heartbeat(start_date, end_date, args.time_from, args.time_to, total_current)
+            send_telegram(bot_token, chat_id, hb, silent=True)
+            last_heartbeat_ts = now_ts
+            print("Silent hourly heartbeat sent to Telegram.")
+
+    save_state(args.state_file, current, last_heartbeat_ts)
     return 0
 
 
